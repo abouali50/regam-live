@@ -919,7 +919,7 @@ const store18 = {
   get() { try { return localStorage.getItem('regam.lang'); } catch { return null; } },
   set(v) { try { localStorage.setItem('regam.lang', v); } catch { /* private mode */ } },
 };
-const LANG = (() => {
+let LANG = (() => {
   const saved = store18.get();
   if (LANGS[saved]) return saved;
   const nav = (navigator.language || '').slice(0, 2).toLowerCase();
@@ -933,27 +933,76 @@ function T(text, vars) {
   return vars ? out.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : out;
 }
 
-// Translate the markup already on the page (text, placeholders, labels, tooltips).
+// Every translation leads back to its Arabic source, so the page can change language without a reload.
+const BACK = new Map();
+for (const [ar, [fr, en]] of Object.entries(DICT)) {
+  for (const v of [fr, en, fr.replace(/« /g, '«\u00a0').replace(/ ([»:;?!])/g, '\u00a0$1')]) if (!BACK.has(v)) BACK.set(v, ar);
+}
+const sourceOf = (s) => (DICT[s] ? s : BACK.get(s));
+// What each text was translated from, so two sources with the same translation never get mixed up.
+const MADE = new WeakMap();
+const remembered = (node, slot, value) => { const m = MADE.get(node); return m && m[slot] && m[slot].out === value ? m[slot].src : null; };
+const remember = (node, slot, src, out) => { const m = MADE.get(node) || {}; m[slot] = { src, out }; MADE.set(node, m); };
+
+// Translate the markup already on the page (text, placeholders, labels, tooltips), from any language to the current one.
 function translatePage(root = document) {
   document.documentElement.lang = LANG;
   document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
-  if (LANG === 'ar') return;
-  const walker = document.createTreeWalker(root.body || root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const key = n.nodeValue.trim();
-    if (key && DICT[key]) n.nodeValue = n.nodeValue.replace(key, T(key));
-  }
-  for (const node of (root.body || root).querySelectorAll('[placeholder],[aria-label],[title]')) {
+  translateNodes(root.body || root);
+  const t = sourceOf(document.title);
+  if (t) document.title = T(t);
+}
+function translateNodes(top) {
+  if (!top) return;
+  if (top.nodeType === 3) { translateText(top); return; }
+  if (top.nodeType !== 1) return;
+  const walker = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) translateText(n);
+  const nodes = top.matches('[placeholder],[aria-label],[title]') ? [top] : [];
+  for (const node of [...nodes, ...top.querySelectorAll('[placeholder],[aria-label],[title]')]) {
     for (const attr of ['placeholder', 'aria-label', 'title']) {
-      const v = node.getAttribute(attr);
-      if (v && DICT[v]) node.setAttribute(attr, T(v));
+      const v = node.getAttribute(attr), src = v && (remembered(node, attr, v) || sourceOf(v.trim()));
+      if (!src) continue;
+      remember(node, attr, src, T(src));
+      if (T(src) !== v) node.setAttribute(attr, T(src));
     }
   }
-  if (DICT[document.title]) document.title = T(document.title);
+}
+function translateText(n) {
+  const key = n.nodeValue.trim(), src = key && (remembered(n, 'text', key) || sourceOf(key));
+  if (!src) return;
+  remember(n, 'text', src, T(src));
+  const out = n.nodeValue.replace(key, T(src));
+  if (out !== n.nodeValue) n.nodeValue = out;
 }
 
-// Language menu in the page header. Changing it reloads the page.
-let langSelect = null;
+// After a change during a live, what the page adds later is translated too (texts kept from before the change).
+let langWatch = null;
+function watchLang() {
+  if (langWatch) return;
+  langWatch = new MutationObserver((list) => {
+    for (const m of list) {
+      if (m.type === 'characterData') translateText(m.target);
+      else for (const n of m.addedNodes) translateNodes(n);
+    }
+  });
+  langWatch.observe(document.body, { childList: true, subtree: true, characterData: true });
+}
+
+// Change the language in place: the broadcast, the camera and the guests on stage keep going.
+function setLang(code) {
+  if (!LANGS[code] || code === LANG) return;
+  store18.set(code);
+  LANG = code;
+  translatePage();
+  watchLang();
+  if (langSelect) { langSelect.value = code; langSelect.setAttribute('aria-label', T('اللغة')); }
+  window.dispatchEvent(new CustomEvent('regam:lang', { detail: code }));
+}
+
+// Language menu in the page header. Outside a live it reloads the page (everything redrawn);
+// during a live or on stage it changes in place, so nothing is cut.
+let langSelect = null, langLive = false;
 function mountLangPicker(host) {
   langSelect = document.createElement('select');
   langSelect.className = 'lang';
@@ -963,11 +1012,13 @@ function mountLangPicker(host) {
     o.value = code; o.textContent = name; o.selected = code === LANG;
     langSelect.append(o);
   }
-  langSelect.onchange = () => { store18.set(langSelect.value); location.reload(); };
+  langSelect.onchange = () => {
+    if (langLive) setLang(langSelect.value);
+    else { store18.set(langSelect.value); location.reload(); }
+  };
   host.prepend(langSelect);
 }
-// A reload would cut a broadcast or a guest on stage: lock the menu meanwhile.
-function lockLang(on) { if (langSelect) langSelect.disabled = on; }
+function lockLang(on) { langLive = !!on; }
 
 translatePage();
 const langHost = document.querySelector('.top .meta');

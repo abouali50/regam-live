@@ -491,6 +491,8 @@
   paintCap();
   capBtn.onclick = () => { capMenu.classList.remove('from-bar'); capMenu.hidden = !capMenu.hidden; capBtn.setAttribute('aria-expanded', capMenu.hidden ? 'false' : 'true'); };
   document.addEventListener('pointerdown', (e) => { if (!capMenu.hidden && !e.target.closest('.cap-wrap') && !e.target.closest('#barCap')) { capMenu.hidden = true; capBtn.setAttribute('aria-expanded', 'false'); } });
+  // The page changed language during the live: an automatic translation follows it.
+  window.addEventListener('regam:lang', (e) => { if (capAuto) { capLang = e.detail; $('#capLang').value = capLang; paintCap(); } });
   $('#capLang').onchange = () => { capLang = $('#capLang').value; capAuto = false; store.set('regam.cap', capLang); paintCap(); };
   $('#capVoice').onchange = () => {
     capVoice = $('#capVoice').checked; store.set('regam.capVoice', capVoice ? '1' : '0');

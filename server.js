@@ -306,7 +306,10 @@ const liveShown = (room) => { if (!room.live) return false; const s = room.cfg.a
 function icsOf(room, s, origin) {
   const z = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const esc = (t) => String(t).replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
-  const url = `${origin}/r/${room.cfg.slug}`, name = room.cfg.title + (s.title ? ' - ' + s.title : '');
+  // A private live is opened by its own link only: its calendar entry carries that link, like its invitation. (The entry of a
+  // private live is fetched by who was shown that live; a public one is listed for everybody and keeps the plain address.)
+  const own = !s.pub && s.code && /^s[0-9a-f]{10}$/.test(s.id) ? '?code=' + s.code : '';
+  const url = `${origin}/r/${room.cfg.slug}${own}`, name = room.cfg.title + (s.title ? ' - ' + s.title : '');
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//REGAM Live//FR', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
     `UID:${s.id}-${room.cfg.slug}@regam-live`, `DTSTAMP:${z(Date.now())}`, `DTSTART:${z(s.at)}`, `DTEND:${z(s.end || s.at + 3600e3)}`,
     `SUMMARY:${esc(name)}`, `DESCRIPTION:${esc(url)}`, `URL:${url}`, `LOCATION:${esc(url)}`,

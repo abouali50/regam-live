@@ -786,6 +786,14 @@ async function until(fn, ms = 15000, step = 250) {
       await studio.uncheck('#codeChk');
       const c3 = await open1();
       check('without the code option, the room is open again', (await until(() => c3.locator('#liveBadge.on').isVisible(), 8000)) !== null && (await (await fetch(BASE + '/api/config')).json()).locked === false);
+      {   // with no entry code on the room, a planned live keeps its own link: a private one opens to that link only
+        await plan(new Date(Date.now() + 30 * 3600e3), 30, 'Privé');
+        const inv = String(await until(async () => { const t = await studio.inputValue('#inviteText'); return t.includes('Privé') && t; }, 6000));
+        const own = (inv.match(/[?&]code=(\d{6})(?:\s|$)/) || [])[1] || '';
+        check('without the code option, the invitation of a planned live still carries the link of that live, and no code to type', /^\d{6}$/.test(own) && !inv.includes(own.slice(0, 3) + ' ' + own.slice(3)), inv);
+        await studio.locator('#sessList li button.danger').first().click();
+        await until(async () => (await studio.locator('#sessList li').count()) === 0, 6000);
+      }
       for (const p of [c1, c2, c3]) await p.context().close();
     }
     // ---- waiting room: people give a name, the host lets them in or not

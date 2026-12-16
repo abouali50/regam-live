@@ -43,7 +43,7 @@ module.exports = function school({ db, save, rooms, acct, sign, env, toMods, own
   async function remind(room, s, soon) {
     const origin = db.origin;
     if (!origin || !acct.mailReady()) return;
-    const url = `${origin}/r/${room.cfg.slug}${room.cfg.code && s.code ? '?code=' + s.code : ''}`;
+    const url = `${origin}/r/${room.cfg.slug}${s.code ? '?code=' + s.code : ''}`;      // the live's own link, in every room: a private live opens to that link only
     const title = room.cfg.title + (s.title ? ' - ' + s.title : '');
     const people = (room.cfg.students || []).map((id) => acct.byId(id)).filter((m) => m && m.verified).slice(0, 500);
     for (const m of people) {

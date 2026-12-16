@@ -601,6 +601,7 @@ function mountChat(root, link, { askName } = {}) {
     .on('msg', (d) => add(d.m))
     .on('del', (d) => { const n = list.querySelector(`[data-id="${d.id}"]`); if (n) n.remove(); })
     .on('purge', (d) => list.querySelectorAll(`[data-uid="${d.uid}"]`).forEach((n) => n.remove()))
+    .on('wipe', () => { list.replaceChildren(); missed = 0; unread.hidden = true; stick = true; more.hidden = true; })      // the live is over: its comments go with it
     .on('pin', (d) => { pinned.textContent = d.text; pinned.hidden = !d.text; })
     .on('banned', (d) => { banned = d.on; if (d.on) say(T('تم حظرك من التعليق فهاد اللايف.'), 0); })
     .on('err', (d) => {

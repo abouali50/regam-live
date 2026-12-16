@@ -11,6 +11,7 @@
     "test": "node test/e2e.js",
     "test:chat": "node --test test/chat.test.js",
     "test:invite": "node --test test/invite.test.js",
+    "test:pages": "node --test test/live-pages.test.js test/regam-live-invitations.test.js",
     "test:security": "node --test test/security.test.js",
     "test:opening": "node --test test/opening.test.js",
     "test:tts": "node --test test/tts.test.js"

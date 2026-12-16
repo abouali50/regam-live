@@ -39,7 +39,7 @@ flowchart LR
     N <-->|WebSocket| V
 ```
 
-MediaMTX et FFmpeg assurent la diffusion vidéo et audio. Le serveur Node.js gère le chat, la modération et les invitations sur scène. Les commentaires récents sont conservés en mémoire, dans la limite de 150, puis perdus au redémarrage du serveur. Le studio est prévu pour Chrome ou Edge sur ordinateur.
+MediaMTX et FFmpeg assurent la diffusion vidéo et audio. Le serveur Node.js gère le chat, la modération et les invitations sur scène. Les commentaires récents sont conservés en mémoire, dans la limite de 150. Ils sont effacés cinq minutes après la fin d’un direct (une coupure plus courte garde les commentaires) et au redémarrage du serveur. Le studio est prévu pour Chrome ou Edge sur ordinateur.
 
 ## Installer la diffusion sur un VPS
 
@@ -79,6 +79,12 @@ npm run test:chat
 
 Le test de chat démarre le vrai serveur sur un port local temporaire. Il vérifie l’envoi des commentaires, la réponse du studio, l’historique récent, la limitation de fréquence et la modération.
 
+```bash
+npm run test:invite
+```
+
+Ce test vérifie les lives planifiés dans une salle sans code d’entrée : qui entre avec quel lien, à qui le flux vidéo d’un live privé répond, et l’effacement des commentaires après la fin du direct.
+
 Pour les tests navigateur, installe FFmpeg sur la machine, puis lance :
 
 ```bash
@@ -86,4 +92,10 @@ npx playwright install chromium
 npm test
 ```
 
-Cette suite utilise un relais de test pour les médias. La configuration MediaMTX du VPS se vérifie sur le déploiement.
+```bash
+npm run test:pages
+```
+
+Ces tests ouvrent le vrai Studio et la vraie page spectateur dans Chromium : l’invitation copiée depuis le Studio, l’entrée d’un invité, le passage de l’attente au direct et la fin du direct. Pour utiliser un Chrome déjà installé, indique son chemin dans `CHROMIUM_PATH`.
+
+Ces suites utilisent un relais de test pour les médias. La configuration MediaMTX du VPS se vérifie sur le déploiement.

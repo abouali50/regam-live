@@ -428,7 +428,7 @@
 
   // ---------------------------------------------------------------- link --
   link.on('full', () => {                       // the room has reached the number of viewers its plan allows
-    setLive(false);
+    offAir();
     $('#offlineText').textContent = T('القاعة عامرة دابا. غادي نعاودو نجربو بوحدنا من بعد شوية.');
   });
   // ---- assistant: a member the host chose to help. Requests show in a bar at the top, like in the studio.
@@ -599,23 +599,38 @@
   // ---- waiting room: the person gives a name, the host lets them in (or not)
   const knockBtn = $('#knockBtn');
   const pass = () => fetch(`/api/pass?room=${encodeURIComponent(cfg.room)}&uid=${link.uid}&code=${link.code}`, { headers: account.token ? { Authorization: 'Bearer ' + account.token } : {} }).catch(() => {});
+  // On air or not: what the site last said of the broadcast, to the person who is in the room (null at the door).
+  // The pass that lets the player fetch the stream takes a moment to come, and the live may start or stop meanwhile:
+  // what is shown once the pass is in is the latest news, never the news that was current when the pass was asked
+  // for. The player starts only when the answer about the pass is in.
+  let air = null, passDue = false, passBusy = false;
+  async function showAir(news, needPass) {
+    air = news;
+    if (needPass) passDue = true;
+    if (passBusy) return;                       // the answer under way ends by showing the latest news
+    while (passDue) { passDue = false; passBusy = true; try { await pass(); } finally { passBusy = false; } }
+    if (!air) return;                           // back at the door meanwhile: what the door said stands
+    setLive(air.on);
+    if (air.on) opening(air.at, air.now);       // the live started less than a minute ago: the flag and the anthem, from where they are now
+  }
+  function offAir() { air = null; setLive(false); }      // at the door: nothing to watch, whatever a pass still on its way answers
   async function knock() {
     const n = link.name || await askName();
     if (n) link.send({ t: 'knock', name: n });
   }
   knockBtn.onclick = knock;
   link.on('wait', (d) => {
-    setLive(false);
+    offAir();
     knockBtn.hidden = d.named;
     $('#offlineText').textContent = T(d.named ? 'وصل الطلب ديالك. تسنى صاحب اللايف يدخلك.' : 'هاد القاعة فيها قاعة انتظار. كتب سميتك، وصاحب اللايف غادي يدخلك.');
     if (!d.named && !nameDlg.open) knock();
   })
     .on('admitted', () => { knockBtn.hidden = true; link.hello(); })
-    .on('refused', () => { setLive(false); knockBtn.hidden = true; $('#offlineText').textContent = T('صاحب اللايف ما قبلش الدخول ديالك.'); })
+    .on('refused', () => { offAir(); knockBtn.hidden = true; $('#offlineText').textContent = T('صاحب اللايف ما قبلش الدخول ديالك.'); })
     .on('gate', (d) => { if (d.on) pass(); })
     .on('next', (d) => showNext(d.next))
     .on('notyet', (d) => {                    // the right link, before the time of its live: when to come back; the page asks again by itself
-      doorShut = false; setLive(false); knockBtn.hidden = true; syncSound();      // the waiting recitation plays while they wait for their time
+      doorShut = false; offAir(); knockBtn.hidden = true; syncSound();      // the waiting recitation plays while they wait for their time
       if ($('#codeDlg').open) $('#codeDlg').close();
       const when = siteClock.at(d.at).toLocaleString(LANG === 'ar' ? 'ar-MA' : LANG, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
       $('#offlineText').textContent = d.busy && !d.at ? T('دابا كاين اجتماع خاص فهاد القاعة، وماشي ديالك. رجع فالوقت ديال الاجتماع ديالك بالرابط اللي وصلك.') : !d.at ? T('ما كاين حتى لقاء دابا. رجع فالوقت ديال اللقاء ديالك بالرابط اللي وصلك: غادي تدخل نيشان.') : d.other ? T('دابا كاين لايف آخر فهاد القاعة. اللايف ديالك مبرمج ل {when}: خلي هاد الصفحة محلولة ولا رجع فالوقت ديالو بنفس الرابط.', { when })
@@ -624,7 +639,7 @@
       earlyRetry = setTimeout(() => link.hello(), 20000);
     })
     .on('code', (d) => {                      // the room asks for its entry code
-      doorShut = true; setLive(false); knockBtn.hidden = true;
+      doorShut = true; offAir(); knockBtn.hidden = true;
       $('#offlineText').textContent = T('هاد القاعة كيدخلو ليها بكود الدخول.');
       const dlg = $('#codeDlg'), err = $('#codeErr');
       // a code this browser had kept from an earlier visit, refused: forgotten quietly, and the person is simply asked
@@ -647,16 +662,16 @@
       focusSoon($('#codeInput'));
     })
     .on('pay', (d) => {                       // a paid class: the price, and the way to pay it
-      doorShut = true; setLive(false); knockBtn.hidden = true; $('#signBtns').hidden = true;
+      doorShut = true; offAir(); knockBtn.hidden = true; $('#signBtns').hidden = true;
       $('#offlineText').textContent = priceLine(d.fee) + ' ' + T(d.ready ? 'خلص ب PayPal ولا بالكارط، ومن بعد كتدخل نيشان.' : d.wallet ? 'خلص بالمحفظة ديالك، ومن بعد كتدخل نيشان.' : 'الخلاص أونلاين ما خدامش دابا. تواصل مع الأستاذ.');
       payBtn.hidden = !d.ready; walletEntry.hidden = !d.wallet;
     })
     .on('closed', () => {                     // a class kept for its own students
-      doorShut = true; setLive(false); knockBtn.hidden = true; payBtn.hidden = true; walletEntry.hidden = true; $('#signBtns').hidden = true;
+      doorShut = true; offAir(); knockBtn.hidden = true; payBtn.hidden = true; walletEntry.hidden = true; $('#signBtns').hidden = true;
       $('#offlineText').textContent = T('هاد القاعة خاصة بالتلاميذ ديال الأستاذ. طلب منو يزيدك للائحة بالإيميل ديال الحساب ديالك.');
     })
     .on('signin', (d) => {                    // the site (or this class) is for signed-in people: show the way in
-      doorShut = true; setLive(false); knockBtn.hidden = true;
+      doorShut = true; offAir(); knockBtn.hidden = true;
       $('#offlineText').textContent = (d.fee ? priceLine(d.fee) + ' ' : '') + T(d.fee || d.closed ? 'دخل للحساب ديالك أولا، ولا سجل بالإيميل ديالك.' : 'مرحبا بك. عندك حساب؟ دخل. ما عندكش؟ سجل بالإيميل ديالك وغادي يوصلك كود التفعيل.');
       if ((d.fee || d.closed) && cfg.access !== 'watch') { $('#signBtns').hidden = !!account.token; if (account.token) { account.clear(); location.reload(); } return; }
       if (account.token) { account.clear(); location.reload(); return; }
@@ -679,15 +694,13 @@
     showNext(d.next);
     showPoll(d.poll || { off: true });
     loadExtras();
-    if (d.needPass) await pass();                 // lets the player fetch the stream
-    setLive(d.live);
-    if (d.live) opening(d.openingAt, d.now);      // the live started less than a minute ago: the flag and the anthem, from where they are now
     $('#viewers').textContent = d.viewers;
     if (d.title) $('#title').textContent = d.title;
     showGuests(d.guests); setHand(!!d.hand);
     if (onStage && !(d.guests || []).some((g) => g.uid === link.uid)) leaveStage(false);
+    showAir({ on: !!d.live, at: d.openingAt, now: d.now }, d.needPass);      // last: the pass lets the player fetch the stream, and nothing that arrives while it is asked for is undone
   })
-    .on('live', (d) => { setLive(d.on); if (d.on) opening(d.openingAt, 0); })
+    .on('live', (d) => { if (air) showAir({ on: !!d.on, at: d.openingAt, now: 0 }, d.on && d.needPass); })
     .on('opening', (d) => { if (live) opening(d.at, 0); })
     .on('viewers', (d) => { $('#viewers').textContent = d.n; })
     .on('title', (d) => { $('#title').textContent = d.text || cfg.title; })

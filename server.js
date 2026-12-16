@@ -254,7 +254,13 @@ const runningOf = (room) => {
   return mine ? [mine] : all.filter((s) => !spent(s) && (s.opened || now >= s.at - OPEN_EARLY) && now < (s.end || s.at + 3 * 3600e3) + OPEN_LATE);
 };
 const accessOf = (room) => (acct.access() === 'watch' && room && runningOf(room).some((s) => s.free) ? 'join' : acct.access());
-const passNeeded = (room) => !!room.cfg.gate || !!room.cfg.code || accessOf(room) === 'watch' || !!(room.cfg.fee && room.cfg.fee.amount > 0) || !!room.cfg.closed;
+// The planned live the room is on air for, when it is a private one: the meeting of the people who hold its link.
+const privateLive = (room) => { const s = room.live && room.cfg.active ? (room.cfg.sessions || []).find((x) => x.id === room.cfg.active) : null; return s && !s.pub ? s : null; };
+const passNeeded = (room) => !!room.cfg.gate || !!room.cfg.code || accessOf(room) === 'watch' || !!(room.cfg.fee && room.cfg.fee.amount > 0) || !!room.cfg.closed || !!privateLive(room);
+// What the pass of a room's stream says. During a private live it names that live: a pass obtained earlier in the same room
+// (another live, or the room while it was open to everybody) does not show this one.
+const passFor = (room) => { const s = privateLive(room); return s ? `${room.cfg.slug}:${s.id}` : room.cfg.slug; };
+const passGood = (room, got) => { const s = privateLive(room), v = String(got || ''); return s ? v === `${room.cfg.slug}:${s.id}` : v === room.cfg.slug || v.startsWith(room.cfg.slug + ':'); };
 // Entry code of a room (like a meeting passcode): the host sends it with the invitation.
 // Which codes open the room right now. Each planned live has its own code, good from half an hour
 // before its start until half an hour after its end, and during that time it is the only one that
@@ -479,8 +485,8 @@ async function handleRtc(req, res, url, kind, name) {
 function proxyHls(req, res, sub) {
   const m = sub.match(/^\/air_([a-z0-9-]+)\//);
   if (sub.includes('..') || !m || !rooms.has(m[1])) return send(res, 404, 'Not found');
-  // a room with a waiting room only streams to the people its host let in
-  if (passNeeded(rooms.get(m[1])) && verify(cookieOf(req, `rlp_${m[1]}`), 'pass') !== m[1]) return send(res, 403, 'Forbidden');
+  // a room with a waiting room only streams to the people its host let in; a private live, to the people it is for
+  if (passNeeded(rooms.get(m[1])) && !passGood(rooms.get(m[1]), verify(cookieOf(req, `rlp_${m[1]}`), 'pass'))) return send(res, 403, 'Forbidden');
   const up = http.get(MTX_HLS + sub, { headers: { 'User-Agent': 'regam-live', Authorization: `Bearer ${HLS_SECRET}` } }, (r) => {
     const h = {
       'Content-Type': r.headers['content-type'] || 'application/octet-stream',
@@ -956,7 +962,13 @@ const server = http.createServer(async (req, res) => {
       if (accessOf(room) === 'watch' && !who && !room.cfg.code) return send(res, 401, { error: 'sign in' });      // with an entry code, the code checked below is the invitation
       if (cls.entry(room, who)) return send(res, 403, { error: 'not a student' });           // a paid or closed class
       if (!cls.known(room, who) && !codeOk(room, url.searchParams.get('code'))) return send(res, 403, { error: 'bad code' });
-      return send(res, 200, { ok: true }, { 'Set-Cookie': `rlp_${room.cfg.slug}=${sign('pass', room.cfg.slug, 6 * 3600e3)}; Path=/hls/; Max-Age=21600; HttpOnly; SameSite=Lax${/^https:/.test(originOf(req)) ? '; Secure' : ''}` });
+      const priv = privateLive(room);
+      if (priv) {                                 // a private live is shown to who the door lets into it: who holds its link (or the room's own code), and who is in the room already (its host, a guest on stage, somebody who was there before it began)
+        const c = String(url.searchParams.get('code') || '').replace(/\D/g, ''), uid = String(url.searchParams.get('uid') || '');
+        const invited = c.length === 6 && ((priv.code && safeEq(priv.code, c)) || (room.cfg.code && safeEq(room.cfg.code, c)));
+        if (!invited && !slotOf(room, uid) && !room.byUid.has(uid)) return send(res, 403, { error: 'not invited' });
+      }
+      return send(res, 200, { ok: true }, { 'Set-Cookie': `rlp_${room.cfg.slug}=${sign('pass', passFor(room), 6 * 3600e3)}; Path=/hls/; Max-Age=21600; HttpOnly; SameSite=Lax${/^https:/.test(originOf(req)) ? '; Secure' : ''}` });
     }
     if (p === '/api/join' && req.method === 'POST') {            // "join with a code": which room does this entry code open?
       const code = String((await readJson(req)).code || '').replace(/\D/g, ''), ip = clientIp(req);
@@ -1193,6 +1205,15 @@ const toHost = (room, obj) => { for (const ws of room.clients) if (ws.mod) tx(ws
 // ---- the minutes of a meeting: what was said (written down by the browsers of the host and of the guests on
 // stage), the questions and the polls; once the live is over, the AI writes the report. Kept with the room.
 const REPORT_DELAY = Number(env.REPORT_DELAY_MS) || 2 * 60e3;   // a live that drops and comes back keeps one report
+// The comments of a live belong to that live. Once it is over for good (a live that drops comes back within five minutes and is
+// the same live), they are wiped: from the studio, from the pages still open, and for whoever opens the room afterwards.
+const WIPE_AFTER = Number(env.WIPE_AFTER_MS) || 5 * 60e3;
+function wipeChat(room) {
+  room.wipeTimer = null;
+  if (room.live || !room.history.length) return;
+  room.history.length = 0;
+  broadcast(room, { t: 'wipe' });
+}
 const reportsOf = (room) => (room.cfg.reports || []).map((r) => ({ id: r.id, at: r.at, end: r.end, title: r.title, text: r.text, ai: r.ai, lines: r.lines }));
 function minute(room, who, text) {
   if (!room.live || room.cfg.report === false) return;
@@ -1610,6 +1631,7 @@ wss.on('connection', (ws, req) => {
           cfg.sessions = [...list, { id: 's' + crypto.randomBytes(5).toString('hex'), at, end, title: clean(d.title, 80), code: newCode(room), free: d.free ? true : undefined, pub: d.pub ? true : undefined }];
         }
         save();
+        if (d.open && room.live) broadcast(room, { t: 'live', on: true, openingAt: 0, needPass: passNeeded(room) });      // on air already: the broadcast now belongs to that planned live, and the pages ask again for the pass of its stream
         for (const c of room.clients) tx(c, { t: 'next', next: nextOf(room, c.sessCode) });      // each one is told about the lives they may know of
         return toMods(room, { t: 'sessions', list: plannedOf(room) });
       }
@@ -1939,7 +1961,8 @@ async function pollLive() {
         for (const c of [...room.clients]) if (!c.mod && !c.helper && !slotOf(room, c.uid) && c.sessCode && !safeEq(c.sessCode, s.code || '')) c.close();      // who came in with the link of another live comes back through the code
       } else if (room.cfg.active) { delete room.cfg.active; save(); }
     }      // a new live starts its reactions from zero
-    broadcast(room, { t: 'live', on, fresh, openingAt: fresh ? room.openingAt : 0 });
+    broadcast(room, { t: 'live', on, fresh, openingAt: fresh ? room.openingAt : 0, needPass: on && passNeeded(room) });      // needPass: the pages ask for the pass of this live's stream before they play it
+    clearTimeout(room.wipeTimer); room.wipeTimer = on ? null : setTimeout(() => wipeChat(room), WIPE_AFTER).unref();
     if (on) {                                                                       // the minutes: carried on if the live just dropped for a moment, else new
       if (room.reportTimer) { clearTimeout(room.reportTimer); room.reportTimer = null; }
       else room.minutes = null;

@@ -768,12 +768,14 @@
     const timeOf = (ms) => siteClock.at(ms).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
     const lasts = (x) => { const m = Math.round((x.end - x.at) / 60000); return m < 60 ? T('{n} دقيقة', { n: m }) : m % 60 ? T('{h} س {n} د', { h: Math.floor(m / 60), n: m % 60 }) : T('{h} س', { h: m / 60 }); };
     function inviteFor(x) {                           // the text to send: for one planned live, or (x null) for an unplanned one
-      const code = !roomCode ? '' : x ? x.code : roomCode;       // a planned live has its own code and link
+      // A planned live has its own code, and its link always carries it, whether or not the room asks everybody for an entry
+      // code: a private live lets in only who comes with that link, so a link without the code opened it to nobody.
+      const code = x ? x.code || '' : roomCode;
       return [
         T('دعوة للايف: {room}', { room: mine.title }) + (x && x.title ? ' - ' + x.title : ''),
         x ? T('الوقت: {when}', { when: whenOf(x) }) : '',
         T('الرابط: {url}', { url: viewerUrl + (code ? '?code=' + code : '') }),
-        code ? T('كود الدخول: {code}', { code: code.slice(0, 3) + ' ' + code.slice(3) }) : '',
+        code && roomCode ? T('كود الدخول: {code}', { code: code.slice(0, 3) + ' ' + code.slice(3) }) : '',      // written out only where the room asks for it to be typed
         cfg.access === 'watch' && !(x && x.free) ? T('خاصك تسجل بالإيميل ديالك فالموقع قبل ما تدخل.') : '',
         x ? T('زيدو للأجندة ديالك: {url}', { url: `${location.origin}/api/ics?room=${encodeURIComponent(mine.slug)}&id=${x.id}` }) : '',
       ].filter(Boolean).join('\n');

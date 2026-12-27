@@ -856,7 +856,7 @@ async function handleAdmin(req, res, url, what) {
     save();
     return send(res, 200, { ok: true });
   }
-  // backups: download the whole file, choose where a copy is mailed and how often, send one now, put one back
+  // backups: download the whole file, choose where the backup notice is mailed and how often, send one now, put one back
   if (what === 'backup' && req.method === 'GET') {
     return send(res, 200, bak.download(), { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="regam-live-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
   }

@@ -1828,11 +1828,11 @@ async function until(fn, ms = 15000, step = 250) {
       const setOk = await fetch(BASE + '/api/admin/backup', { method: 'POST', headers: H, body: JSON.stringify({ email: 'pro@example.com', every: 'week' }) });
       const sent = await fetch(BASE + '/api/admin/backupsend', { method: 'POST', headers: H });
       const mails = fs.readFileSync(path.join(OUT, 'outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-      const bm = mails[mails.length - 1], att = bm.files && bm.files[0] ? JSON.parse(bm.files[0].content) : null;
+      const bm = mails[mails.length - 1];
       const view = (await (await fetch(BASE + '/api/admin', { headers: H })).json()).backup;
-      check('the backup is sent by e-mail on request, to the address chosen in the administration', badMail.status === 400 && setOk.ok && sent.ok && bm.to === 'pro@example.com' && /\.json$/.test(bm.files[0].name)
-        && att.members.some((m) => m.email === 'samira@example.com') && view.every === 'week' && view.lastMail > 0 && view.count === 1, JSON.stringify(view));
-      check('the mailed copy carries neither the mailbox password nor the AI key', att.mail && !att.mail.pass && att.ai && !att.ai.key && !bm.files[0].content.includes('sk-ant') && att.pay.clientId === 'client-1' && !att.pay.secret && !bm.files[0].content.includes('secret-1'));
+      check('the backup notice is sent by e-mail on request, to the address chosen in the administration', badMail.status === 400 && setOk.ok && sent.ok && bm.to === 'pro@example.com' && /sauvegarde réussie/.test(bm.subject)
+        && view.every === 'week' && view.lastMail > 0 && view.count === 1, JSON.stringify(view));
+      check('the notice carries no file and no data', !(bm.files || []).length && !/samira|sk-ant|secret|"hash"/.test(JSON.stringify(bm)));
       const dl = await fetch(BASE + '/api/admin/backup', { headers: H });
       const full = await dl.json();
       check('the administrator downloads the whole backup; nobody else does', /attachment/.test(dl.headers.get('content-disposition')) && full.rooms.length > 0 && !!full.mail.pass
@@ -1847,6 +1847,8 @@ async function until(fn, ms = 15000, step = 250) {
       await admPage.screenshot({ path: path.join(OUT, 'admin-backup.png'), fullPage: true });
       await admPage.context().close();
       check('a file that is not a backup is refused; the administration page shows the backups', junk.status === 400 && junk2.status === 400 && shown);
+      // a copy as older versions mailed it: without the mailbox password, the AI key and the PayPal secret
+      const att = JSON.parse(JSON.stringify(full)); delete att.mail.pass; delete att.ai.key; delete att.pay.secret;
       att.payInfo = 'RESTORED';
       const gone = new Promise((r) => app.once('exit', r));
       const back = await fetch(BASE + '/api/admin/restore', { method: 'POST', headers: H, body: JSON.stringify(att) });

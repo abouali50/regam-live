@@ -275,3 +275,25 @@ test('websocket: one connection cannot flood the server', async () => {
   await Promise.race([bigClosed, sleep(4000)]);
   assert.notEqual(big.readyState, 1, 'a message that is too long cuts the connection');
 });
+
+test('backup e-mail: it tells the result and carries no file and no member data', async () => {
+  await member('sauvegarde@example.com', '10.0.9.1');
+  assert.equal((await post('/api/admin/backup', { email: 'pro@example.com', every: 'week' }, AH())).status, 200);
+  assert.equal((await post('/api/admin/backupsend', {}, AH())).status, 200);
+  const m = mails().filter((x) => x.to === 'pro@example.com').pop();
+  assert.match(m.subject, /sauvegarde réussie/);
+  assert.equal((m.files || []).length, 0);
+  assert.ok(!/sauvegarde@example|mail-secret-1|"hash"|"salt"/.test(JSON.stringify(m)));
+  const dir = path.join(DIR, 'data', 'backups'), f = fs.readdirSync(dir).filter((x) => /^db-.*\.json$/.test(x));
+  assert.equal(f.length, 1);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, f[0]), 'utf8')).members.some((x) => x.email === 'sauvegarde@example.com'), 'the copy on the server is complete');
+});
+
+test('backup e-mail: a copy that cannot be written is announced as a failure, never as a success', async () => {
+  const dir = path.join(DIR, 'data', 'backups'), tmp = path.join(dir, `db-${new Date().toISOString().slice(0, 10)}.json.tmp`);
+  fs.mkdirSync(tmp);                              // the copy cannot be written there
+  try {
+    assert.equal((await post('/api/admin/backupsend', {}, AH())).status, 400);
+    assert.match(mails().filter((x) => x.to === 'pro@example.com').pop().subject, /ÉCHEC/);
+  } finally { fs.rmdirSync(tmp); }
+});

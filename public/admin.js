@@ -277,8 +277,8 @@
     const when = (ms) => new Date(ms).toLocaleString(LANG === 'ar' ? 'ar-MA' : LANG, { dateStyle: 'medium', timeStyle: 'short' });
     $('#bakState').textContent = [
       b.count ? T('فالسيرفر: {n} نسخة، الأخيرة ديال {day}.', { n: b.count, day: b.last }) : T('مازال ما كاينة حتى نسخة فالسيرفر.'),
-      b.lastMail ? T('آخر نسخة تصيفطات فالإيميل: {when}.', { when: when(b.lastMail) }) : T('مازال ما تصيفطات حتى نسخة فالإيميل.'),
-      b.mailReady ? '' : T('ركب الإيميل الفوق أولا باش النسخ يتصيفطو.'),
+      b.lastMail ? T('آخر إيميل تصيفط: {when}.', { when: when(b.lastMail) }) : T('مازال ما تصيفط حتى إشعار فالإيميل.'),
+      b.mailReady ? '' : T('ركب الإيميل الفوق أولا باش الإشعارات يتصيفطو.'),
       b.lastError ? T('آخر محاولة فشلات: {why}', { why: b.lastError }) : '',
     ].filter(Boolean).join(' ');
     const f = $('#bakForm').elements;
@@ -292,13 +292,13 @@
   };
   $('#bakSend').onclick = async () => {
     const f = $('#bakForm').elements;
-    if (!f.email.value) { say(T('كتب الإيميل اللي غادي توصلو النسخة أولا.')); return; }
+    if (!f.email.value) { say(T('كتب الإيميل اللي غادي يوصلو الإشعار أولا.')); return; }
     say(T('كنصيفطو…'));
     await api('/backup', { method: 'POST', body: JSON.stringify({ email: f.email.value, every: f.every.value }) });
     const r = await api('/backupsend', { method: 'POST' });
     const d = await r.json().catch(() => ({}));
     await load();
-    say(r.ok ? T('تصيفطات النسخة. شوف الإيميل ديالك (وحتى Spam).') : T('ما تصيفطاتش النسخة.') + (d.error ? ' — ' + d.error : ''));
+    say(r.ok ? T('تصيفط الإشعار. شوف الإيميل ديالك (وحتى Spam).') : T('ما نجحاتش العملية.') + (d.error ? ' — ' + d.error : ''));
   };
   $('#bakGet').onclick = async () => {
     const r = await api('/backup');
